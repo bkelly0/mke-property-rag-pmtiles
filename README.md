@@ -84,9 +84,9 @@ docker run --rm \
 
 `aggregate_h3.py` is a separate job that reads the assessment and location
 tables directly from BigQuery. It assigns each property centroid to one H3 cell
-and writes the exact median of the individually rounded `total_delta_percent`
-values, matching the calculation in the property export. It does not create
-PMTiles or modify the existing property-tiles job.
+and writes the median assessed value and the exact median of the individually
+rounded `total_delta_percent` values, matching the calculation in the property
+export. It does not create PMTiles or modify the existing property-tiles job.
 
 Cloud Build deploys this as `mke-property-h3` using the same image and runtime
 service account as the PMTiles job, with `python` as the command and
@@ -128,10 +128,19 @@ and `bkelly-portfolio.mke_rag_demo.property_locations`; the destination is
 format. The BigQuery job and all tables must be in compatible locations.
 
 The destination contains `assessment_year` (STRING), `h3_id` (STRING),
-`h3_resolution` (INT64), `median_total_delta_percent` (FLOAT64), and
-`property_count` (INT64). The H3 resolution is also encoded in the cell ID.
-If the destination already exists without `h3_resolution`, the script adds it;
-older rows for other years remain NULL until those years are rerun.
+`h3_resolution` (INT64), `median_assessed_value` (FLOAT64),
+`median_year_built` (FLOAT64), `median_total_delta_percent` (FLOAT64), and
+`property_count` (INT64).
+`median_assessed_value` is the median current total assessed value
+(`m.c_a_total`) for properties in the cell. The H3 resolution is also encoded
+in the cell ID. The destination table is managed externally (for example, by
+Terraform) and must have this schema before the job runs; the script does not
+create or alter the destination table. Existing rows for other years remain
+unchanged, and may have NULL in `median_assessed_value` until those years are
+rerun.
+`median_year_built` is the median of non-NULL `m.yr_built` values; cells with
+no known build years have NULL. As with other medians, an even number of known
+years produces the average of the two middle values.
 Each run atomically **replaces all rows
 for the selected year**, including results from any previous resolution, and
 preserves other years. An empty source result fails without deleting existing
@@ -175,7 +184,8 @@ not a map zoom level. Override `--year`, `--resolution`, or `--table` by supplyi
 the full argument list with `gcloud run jobs execute --args`.
 
 Each polygon carries `assessment_year`, `h3_id`, `h3_resolution`,
-`median_total_delta_percent`, `property_count`, and `intensity` (the median,
+`median_assessed_value`, `median_year_built`, `median_total_delta_percent`,
+`property_count`, and `intensity` (the median,
 for compatibility with the property layer's styling). Empty results and failed
 conversions fail the job without uploading a replacement. The job needs BigQuery
 job and table-read permissions plus permission to write the destination object

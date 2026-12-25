@@ -25,6 +25,8 @@ SCHEMA = [
     bigquery.SchemaField("assessment_year", "STRING", mode="REQUIRED"),
     bigquery.SchemaField("h3_id", "STRING", mode="REQUIRED"),
     bigquery.SchemaField("h3_resolution", "INTEGER"),
+    bigquery.SchemaField("median_assessed_value", "FLOAT"),
+    bigquery.SchemaField("median_year_built", "FLOAT"),
     bigquery.SchemaField("median_total_delta_percent", "FLOAT", mode="REQUIRED"),
     bigquery.SchemaField("property_count", "INTEGER", mode="REQUIRED"),
 ]
@@ -51,6 +53,8 @@ def resolution_value(value: str) -> int:
 def read_properties(client, master_table: str, locations_table: str, year: str):
     query = f"""
         SELECT ST_Y(loc.centroid) AS latitude, ST_X(loc.centroid) AS longitude,
+               m.c_a_total AS assessed_value,
+               m.yr_built AS year_built,
                ROUND(SAFE_DIVIDE(m.c_a_total - m.p_a_total, m.p_a_total) * 100, 1)
                    AS total_delta_percent
         FROM `{master_table}` AS m
@@ -68,41 +72,102 @@ def write_medians(rows, resolution: int, year: str, db_path: str, output_path: s
     """Write one JSON Lines record per occupied cell, returning input and cell counts."""
     property_count = 0
     with closing(sqlite3.connect(db_path)) as connection, connection:
-        connection.execute("CREATE TABLE changes (h3_id TEXT NOT NULL, value REAL NOT NULL)")
+        connection.execute(
+            """
+            CREATE TABLE changes (
+                h3_id TEXT NOT NULL,
+                delta_percent REAL NOT NULL,
+                assessed_value REAL NOT NULL,
+                year_built REAL
+            )
+            """
+        )
         for row in rows:
             cell = h3.latlng_to_cell(row.latitude, row.longitude, resolution)
             connection.execute(
-                "INSERT INTO changes (h3_id, value) VALUES (?, ?)",
-                (cell, float(row.total_delta_percent)),
+                """
+                INSERT INTO changes (h3_id, delta_percent, assessed_value, year_built)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    cell,
+                    float(row.total_delta_percent),
+                    float(row.assessed_value),
+                    None if row.year_built is None else float(row.year_built),
+                ),
             )
             property_count += 1
         if not property_count:
             raise ValueError(f"No eligible properties found for assessment year {year}")
 
-        connection.execute("CREATE INDEX changes_cell_value ON changes (h3_id, value)")
+        connection.execute(
+            "CREATE INDEX changes_cell_delta ON changes (h3_id, delta_percent)"
+        )
+        connection.execute(
+            "CREATE INDEX changes_cell_assessed ON changes (h3_id, assessed_value)"
+        )
+        connection.execute(
+            "CREATE INDEX changes_cell_year_built ON changes (h3_id, year_built)"
+        )
         medians = connection.execute(
             """
             WITH ranked AS (
-                SELECT h3_id, value,
-                       ROW_NUMBER() OVER (PARTITION BY h3_id ORDER BY value) AS position,
+                SELECT h3_id, delta_percent, assessed_value,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY h3_id ORDER BY delta_percent
+                       ) AS delta_position,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY h3_id ORDER BY assessed_value
+                       ) AS assessed_position,
                        COUNT(*) OVER (PARTITION BY h3_id) AS n
                 FROM changes
+            ),
+            cell_medians AS (
+                SELECT h3_id,
+                       AVG(CASE
+                           WHEN delta_position IN ((n + 1) / 2, (n + 2) / 2)
+                           THEN delta_percent
+                       END) AS median_delta,
+                       AVG(CASE
+                           WHEN assessed_position IN ((n + 1) / 2, (n + 2) / 2)
+                           THEN assessed_value
+                       END) AS median_assessed_value,
+                       MAX(n) AS property_count
+                FROM ranked
+                GROUP BY h3_id
+            ),
+            ranked_year_built AS (
+                SELECT h3_id, year_built,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY h3_id ORDER BY year_built
+                       ) AS position,
+                       COUNT(*) OVER (PARTITION BY h3_id) AS n
+                FROM changes
+                WHERE year_built IS NOT NULL
+            ),
+            year_built_medians AS (
+                SELECT h3_id, AVG(year_built) AS median_year_built
+                FROM ranked_year_built
+                WHERE position IN ((n + 1) / 2, (n + 2) / 2)
+                GROUP BY h3_id
             )
-            SELECT h3_id, AVG(value), MAX(n)
-            FROM ranked
-            WHERE position IN ((n + 1) / 2, (n + 2) / 2)
-            GROUP BY h3_id
-            ORDER BY h3_id
+            SELECT cell_medians.h3_id, median_delta, median_assessed_value,
+                   median_year_built, property_count
+            FROM cell_medians
+            LEFT JOIN year_built_medians USING (h3_id)
+            ORDER BY cell_medians.h3_id
             """
         )
         cell_count = 0
         with open(output_path, "w", encoding="utf-8") as output:
-            for cell, median, count in medians:
+            for cell, median_delta, median_assessed_value, median_year_built, count in medians:
                 record = {
                     "assessment_year": year,
                     "h3_id": cell,
                     "h3_resolution": resolution,
-                    "median_total_delta_percent": median,
+                    "median_assessed_value": median_assessed_value,
+                    "median_year_built": median_year_built,
+                    "median_total_delta_percent": median_delta,
                     "property_count": count,
                 }
                 output.write(json.dumps(record, allow_nan=False) + "\n")
@@ -125,14 +190,15 @@ def publish_medians(client, destination: str, year: str, input_path: str) -> Non
         with open(input_path, "rb") as source:
             client.load_table_from_file(source, staging, job_config=config).result()
 
-        client.create_table(bigquery.Table(destination, schema=SCHEMA), exists_ok=True)
         query = f"""
-            ALTER TABLE `{destination}` ADD COLUMN IF NOT EXISTS h3_resolution INT64;
             BEGIN TRANSACTION;
             DELETE FROM `{destination}` WHERE assessment_year = @year;
             INSERT INTO `{destination}`
-                (assessment_year, h3_id, h3_resolution, median_total_delta_percent, property_count)
-            SELECT assessment_year, h3_id, h3_resolution, median_total_delta_percent, property_count
+                (assessment_year, h3_id, h3_resolution, median_assessed_value,
+                 median_year_built,
+                 median_total_delta_percent, property_count)
+            SELECT assessment_year, h3_id, h3_resolution, median_assessed_value,
+                   median_year_built, median_total_delta_percent, property_count
             FROM `{staging}` WHERE assessment_year = @year;
             COMMIT TRANSACTION;
         """

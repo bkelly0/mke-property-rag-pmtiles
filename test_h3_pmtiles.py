@@ -15,7 +15,9 @@ class H3PMTilesTests(unittest.TestCase):
         cells = [h3.latlng_to_cell(lat, -87.91, 10) for lat in (43.04, 43.10)]
         rows = (
             SimpleNamespace(
-                h3_id=cell, h3_resolution=10, median_total_delta_percent=2.5, property_count=4
+                h3_id=cell, h3_resolution=10, median_assessed_value=190000,
+                median_year_built=1990,
+                median_total_delta_percent=2.5, property_count=4
             )
             for cell in cells
         )
@@ -34,6 +36,8 @@ class H3PMTilesTests(unittest.TestCase):
                 "assessment_year": "2026",
                 "h3_id": cell,
                 "h3_resolution": 10,
+                "median_assessed_value": 190000,
+                "median_year_built": 1990,
                 "median_total_delta_percent": 2.5,
                 "intensity": 2.5,
                 "property_count": 4,
@@ -55,6 +59,8 @@ class H3PMTilesTests(unittest.TestCase):
         h3_pmtiles.read_cells(client, "project.dataset.h3", "2026", 10)
         query = client.query.call_args.args[0]
         self.assertIn("assessment_year = @year AND h3_resolution = @resolution", query)
+        self.assertIn("median_assessed_value", query)
+        self.assertIn("median_year_built", query)
         parameters = client.query.call_args.kwargs["job_config"].query_parameters
         self.assertEqual([(p.name, p.value) for p in parameters], [("year", "2026"), ("resolution", 10)])
 
@@ -73,7 +79,9 @@ class H3PMTilesTests(unittest.TestCase):
     def test_job_converts_and_uploads_generated_geojson(self):
         cell = h3.latlng_to_cell(43.04, -87.91, 10)
         row = SimpleNamespace(
-            h3_id=cell, h3_resolution=10, median_total_delta_percent=2.5, property_count=4
+            h3_id=cell, h3_resolution=10, median_assessed_value=190000,
+            median_year_built=1990,
+            median_total_delta_percent=2.5, property_count=4
         )
 
         def convert(input_path, output_path):

@@ -14,15 +14,18 @@ import aggregate_h3
 class AggregateTests(unittest.TestCase):
     def test_exact_medians_and_counts_from_stream(self):
         rows = (
-            SimpleNamespace(latitude=lat, longitude=lon, total_delta_percent=value)
-            for lat, lon, value in [
-                (43.04, -87.91, 2.0),
-                (43.04, -87.91, -4.0),
-                (43.04, -87.91, 9.0),
-                (43.04, -87.91, 3.0),
-                (43.10, -87.95, 10.0),
-                (43.10, -87.95, 4.0),
-                (43.10, -87.95, 6.0),
+            SimpleNamespace(
+                latitude=lat, longitude=lon, total_delta_percent=value,
+                assessed_value=assessed_value, year_built=year_built,
+            )
+            for lat, lon, value, assessed_value, year_built in [
+                (43.04, -87.91, 2.0, 200000, 1900),
+                (43.04, -87.91, -4.0, 120000, 1980),
+                (43.04, -87.91, 9.0, 180000, 2000),
+                (43.04, -87.91, 3.0, 220000, 2020),
+                (43.10, -87.95, 10.0, 400000, 2000),
+                (43.10, -87.95, 4.0, 100000, None),
+                (43.10, -87.95, 6.0, 600000, 2020),
             ]
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -38,11 +41,18 @@ class AggregateTests(unittest.TestCase):
         second = results[h3.latlng_to_cell(43.10, -87.95, 10)]
         self.assertEqual((first["median_total_delta_percent"], first["property_count"]), (2.5, 4))
         self.assertEqual((second["median_total_delta_percent"], second["property_count"]), (6, 3))
+        self.assertEqual(first["median_assessed_value"], 190000)
+        self.assertEqual(second["median_assessed_value"], 400000)
+        self.assertEqual(first["median_year_built"], 1990)
+        self.assertEqual(second["median_year_built"], 2010)
         self.assertEqual(first["assessment_year"], "2026")
         self.assertEqual(first["h3_resolution"], 10)
 
     def test_records_requested_resolution(self):
-        row = SimpleNamespace(latitude=43.04, longitude=-87.91, total_delta_percent=2.0)
+        row = SimpleNamespace(
+            latitude=43.04, longitude=-87.91, total_delta_percent=2.0,
+            assessed_value=150000, year_built=None,
+        )
         with tempfile.TemporaryDirectory() as tmp:
             output = os.path.join(tmp, "out.jsonl")
             aggregate_h3.write_medians(
@@ -52,6 +62,8 @@ class AggregateTests(unittest.TestCase):
                 record = json.load(source)
         self.assertEqual(record["h3_resolution"], 7)
         self.assertEqual(record["h3_id"], h3.latlng_to_cell(row.latitude, row.longitude, 7))
+        self.assertEqual(record["median_assessed_value"], 150000)
+        self.assertIsNone(record["median_year_built"])
 
     def test_empty_input_fails_without_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -77,13 +89,13 @@ class AggregateTests(unittest.TestCase):
                 output.write("{}\n")
             aggregate_h3.publish_medians(client, "project.dataset.h3", "2026", path)
         query = client.query.call_args.args[0]
-        self.assertIn(
-            "ALTER TABLE `project.dataset.h3` ADD COLUMN IF NOT EXISTS h3_resolution INT64",
-            query,
-        )
+        self.assertNotIn("ALTER TABLE", query)
+        client.create_table.assert_called_once()
         self.assertIn("BEGIN TRANSACTION", query)
         self.assertIn("DELETE FROM `project.dataset.h3` WHERE assessment_year = @year", query)
         self.assertIn("SELECT assessment_year, h3_id, h3_resolution,", query)
+        self.assertIn("median_assessed_value", query)
+        self.assertIn("median_year_built", query)
         self.assertIn("COMMIT TRANSACTION", query)
         self.assertEqual(client.query.call_args.kwargs["job_config"].query_parameters[0].value, "2026")
         staging = client.load_table_from_file.call_args.args[1]

@@ -19,7 +19,8 @@ log = logging.getLogger("h3-to-pmtiles")
 
 def read_cells(client: bigquery.Client, table: str, year: str, resolution: int):
     query = f"""
-        SELECT h3_id, h3_resolution, median_total_delta_percent, property_count
+        SELECT h3_id, h3_resolution, median_assessed_value, median_year_built,
+               median_total_delta_percent, property_count
         FROM `{table}`
         WHERE assessment_year = @year AND h3_resolution = @resolution
     """
@@ -46,6 +47,8 @@ def write_geojson(rows, year: str, output_path: str) -> int:
                     "assessment_year": year,
                     "h3_id": row.h3_id,
                     "h3_resolution": row.h3_resolution,
+                    "median_assessed_value": row.median_assessed_value,
+                    "median_year_built": row.median_year_built,
                     "median_total_delta_percent": row.median_total_delta_percent,
                     "intensity": row.median_total_delta_percent,
                     "property_count": row.property_count,
