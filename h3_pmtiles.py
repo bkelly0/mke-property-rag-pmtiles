@@ -11,7 +11,7 @@ from google.cloud import bigquery, storage
 import h3
 
 from aggregate_h3 import resolution_value, table_name
-from main import parse_gcs_uri, run_tippecanoe, upload_blob
+from main import run_tippecanoe, upload_blob
 
 
 log = logging.getLogger("h3-to-pmtiles")
@@ -70,13 +70,16 @@ def main() -> int:
     parser.add_argument("--resolution", type=resolution_value, default=10)
     parser.add_argument("--table", type=table_name, default="bkelly-portfolio.mke_rag_demo.h3")
     args = parser.parse_args()
-    destination = os.environ.get("DEST_URI")
-    if not destination:
-        log.error("DEST_URI environment variable is required")
+    dest_bucket = os.environ.get("DEST_BUCKET")
+    if not dest_bucket:
+        log.error("DEST_BUCKET environment variable is required")
+        return 1
+    if "/" in dest_bucket:
+        log.error("DEST_BUCKET must be a bucket name, not a URI or path")
         return 1
 
+    destination = f"gs://{dest_bucket}/h3_{args.year}.pmtiles"
     try:
-        parse_gcs_uri(destination)
         with tempfile.TemporaryDirectory() as tmp:
             input_path = os.path.join(tmp, "h3.json")
             output_path = os.path.join(tmp, "h3.pmtiles")

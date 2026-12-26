@@ -65,7 +65,7 @@ class H3PMTilesTests(unittest.TestCase):
         self.assertEqual([(p.name, p.value) for p in parameters], [("year", "2026"), ("resolution", 10)])
 
     def test_tippecanoe_failure_does_not_upload(self):
-        with patch.dict(os.environ, {"DEST_URI": "gs://bucket/h3_2026.pmtiles"}), \
+        with patch.dict(os.environ, {"DEST_BUCKET": "bucket"}), \
                 patch("sys.argv", ["h3_pmtiles.py", "--year", "2026"]), \
                 patch("h3_pmtiles.bigquery.Client"), \
                 patch("h3_pmtiles.read_cells"), \
@@ -92,11 +92,11 @@ class H3PMTilesTests(unittest.TestCase):
                 output.write(b"test tiles")
 
         def upload(client, output_path, destination):
-            self.assertEqual(destination, "gs://bucket/h3_2026.pmtiles")
+            self.assertEqual(destination, "gs://bucket/h3_2025.pmtiles")
             self.assertTrue(os.path.isfile(output_path))
 
-        with patch.dict(os.environ, {"DEST_URI": "gs://bucket/h3_2026.pmtiles"}), \
-                patch("sys.argv", ["h3_pmtiles.py", "--year", "2026"]), \
+        with patch.dict(os.environ, {"DEST_BUCKET": "bucket"}), \
+                patch("sys.argv", ["h3_pmtiles.py", "--year", "2025"]), \
                 patch("h3_pmtiles.bigquery.Client"), \
                 patch("h3_pmtiles.storage.Client"), \
                 patch("h3_pmtiles.read_cells", return_value=iter([row])), \
@@ -105,6 +105,15 @@ class H3PMTilesTests(unittest.TestCase):
             self.assertEqual(h3_pmtiles.main(), 0)
         conversion.assert_called_once()
         publication.assert_called_once()
+
+    def test_missing_or_invalid_destination_bucket_fails_before_query(self):
+        for env in ({}, {"DEST_BUCKET": "gs://bucket"}, {"DEST_BUCKET": "bucket/path"}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), \
+                    patch("sys.argv", ["h3_pmtiles.py", "--year", "2026"]), \
+                    patch("h3_pmtiles.bigquery.Client") as client, \
+                    self.assertLogs("h3-to-pmtiles", level="ERROR"):
+                self.assertEqual(h3_pmtiles.main(), 1)
+                client.assert_not_called()
 
 
 if __name__ == "__main__":

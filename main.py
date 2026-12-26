@@ -3,8 +3,9 @@ convert it to PMTiles with tippecanoe, and upload the result back to Cloud Stora
 
 Configuration is via environment variables:
 
-  SOURCE_URI        gs://bucket/path/to/input.json (required)
-  DEST_URI          gs://bucket/path/to/output.pmtiles (required)
+  YEAR              four-digit assessment year (required)
+  SOURCE_BUCKET     source bucket name (required)
+  DEST_BUCKET       destination bucket name (required)
   LAYER_NAME        name of the tileset layer (default: "data")
   MIN_ZOOM          minimum zoom level, passed as -z (optional)
   MAX_ZOOM          maximum zoom level, passed as -Z (optional)
@@ -80,12 +81,22 @@ def run_tippecanoe(input_path: str, output_path: str) -> None:
 
 
 def main() -> int:
-    source_uri = os.environ.get("SOURCE_URI")
-    dest_uri = os.environ.get("DEST_URI")
+    year = os.environ.get("YEAR")
+    source_bucket = os.environ.get("SOURCE_BUCKET")
+    dest_bucket = os.environ.get("DEST_BUCKET")
 
-    if not source_uri or not dest_uri:
-        log.error("SOURCE_URI and DEST_URI environment variables are required")
+    if not year or not source_bucket or not dest_bucket:
+        log.error("YEAR, SOURCE_BUCKET, and DEST_BUCKET environment variables are required")
         return 1
+    if len(year) != 4 or not year.isascii() or not year.isdigit():
+        log.error("YEAR must be a four-digit year")
+        return 1
+    if "/" in source_bucket or "/" in dest_bucket:
+        log.error("SOURCE_BUCKET and DEST_BUCKET must be bucket names, not URIs or paths")
+        return 1
+
+    source_uri = f"gs://{source_bucket}/deltas_{year}.json"
+    dest_uri = f"gs://{dest_bucket}/mke_map_{year}.pmtiles"
 
     try:
         with tempfile.TemporaryDirectory() as tmp_dir:

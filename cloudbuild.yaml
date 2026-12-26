@@ -4,12 +4,12 @@ substitutions:
   _JOB_NAME: mke-property-rag-pmtiles
   _H3_JOB_NAME: mke-property-h3
   _H3_PMTILES_JOB_NAME: mke-property-h3-pmtiles
-  _H3_DEST_URI: ''
   _H3_YEAR: '2026'
   _H3_RESOLUTION: '10'
   _SERVICE_ACCOUNT: mke-property-rag-pmtiles-sa@${PROJECT_ID}.iam.gserviceaccount.com
-  _SOURCE_URI: 
-  _DEST_URI: 
+  _YEAR: ''
+  _SOURCE_BUCKET: ''
+  _DEST_BUCKET: ''
 
 images:
   - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_JOB_NAME}:latest'
@@ -44,7 +44,7 @@ steps:
       - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_JOB_NAME}:latest
       - --region=${_REGION}
       - --service-account=${_SERVICE_ACCOUNT}
-      - --set-env-vars=SOURCE_URI=${_SOURCE_URI},DEST_URI=${_DEST_URI}
+      - --set-env-vars=YEAR=${_YEAR},SOURCE_BUCKET=${_SOURCE_BUCKET},DEST_BUCKET=${_DEST_BUCKET}
       - --memory=512Mi
       - --cpu=1
       - --task-timeout=3600
@@ -79,7 +79,7 @@ steps:
       - --service-account=${_SERVICE_ACCOUNT}
       - --command=python
       - --args=h3_pmtiles.py,--year,${_H3_YEAR},--resolution,${_H3_RESOLUTION}
-      - --set-env-vars=DEST_URI=${_H3_DEST_URI},LAYER_NAME=h3
+      - --set-env-vars=DEST_BUCKET=${_DEST_BUCKET},LAYER_NAME=h3
       - --memory=1Gi
       - --cpu=1
       - --task-timeout=3600
