@@ -65,6 +65,32 @@ class AggregateTests(unittest.TestCase):
         self.assertEqual(record["median_assessed_value"], 150000)
         self.assertIsNone(record["median_year_built"])
 
+    def test_nonpositive_year_built_values_are_excluded_from_median(self):
+        rows = (
+            SimpleNamespace(
+                latitude=43.04, longitude=-87.91, total_delta_percent=value,
+                assessed_value=assessed_value, year_built=year_built,
+            )
+            for value, assessed_value, year_built in [
+                (1.0, 100000, 0),
+                (2.0, 110000, -1),
+                (3.0, 120000, 1900),
+                (4.0, 130000, 2000),
+                (5.0, 140000, 2020),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            output = os.path.join(tmp, "out.jsonl")
+            counts = aggregate_h3.write_medians(
+                rows, 10, "2026", os.path.join(tmp, "changes.db"), output
+            )
+            with open(output, encoding="utf-8") as source:
+                record = json.load(source)
+
+        self.assertEqual(counts, (5, 1))
+        self.assertEqual(record["property_count"], 5)
+        self.assertEqual(record["median_year_built"], 2000)
+
     def test_empty_input_fails_without_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = os.path.join(tmp, "out.jsonl")

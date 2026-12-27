@@ -142,7 +142,7 @@ Terraform) and must have this schema before the job runs; the script does not
 create or alter the destination table. Existing rows for other years remain
 unchanged, and may have NULL in `median_assessed_value` until those years are
 rerun.
-`median_year_built` is the median of non-NULL `m.yr_built` values; cells with
+`median_year_built` is the median of positive `m.yr_built` values; cells with
 no known build years have NULL. As with other medians, an even number of known
 years produces the average of the two middle values.
 Each run atomically **replaces all rows

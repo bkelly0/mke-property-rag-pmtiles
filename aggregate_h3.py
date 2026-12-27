@@ -143,7 +143,7 @@ def write_medians(rows, resolution: int, year: str, db_path: str, output_path: s
                        ) AS position,
                        COUNT(*) OVER (PARTITION BY h3_id) AS n
                 FROM changes
-                WHERE year_built IS NOT NULL
+                WHERE year_built IS NOT NULL AND year_built > 0
             ),
             year_built_medians AS (
                 SELECT h3_id, AVG(year_built) AS median_year_built
