@@ -94,7 +94,7 @@ export. It does not create PMTiles or modify the existing property-tiles job.
 
 Cloud Build deploys this as `mke-property-h3` using the same image and runtime
 service account as the PMTiles job, with `python` as the command and
-`aggregate_h3.py --year 2026 --resolution 10` as the arguments. It uses 1 GiB
+`aggregate_h3.py --year 2026 --resolution 9` as the arguments. It uses 1 GiB
 of memory, one CPU, and a one-hour timeout. Override the job name, assessment
 year, or resolution with `_H3_JOB_NAME`, `_H3_YEAR`, and `_H3_RESOLUTION`
 Cloud Build substitutions.
@@ -122,7 +122,7 @@ Install the requirements and authenticate with
 then run:
 
 ```bash
-python aggregate_h3.py --year 2026 --resolution 10
+python aggregate_h3.py --year 2026 --resolution 9
 ```
 
 By default, the source tables are `bkelly-portfolio.mke_rag_demo.mprop_master`

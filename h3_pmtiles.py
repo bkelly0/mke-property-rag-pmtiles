@@ -67,7 +67,7 @@ def write_geojson(rows, year: str, output_path: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", required=True)
-    parser.add_argument("--resolution", type=resolution_value, default=10)
+    parser.add_argument("--resolution", type=resolution_value, default=9)
     parser.add_argument("--table", type=table_name, default="bkelly-portfolio.mke_rag_demo.h3")
     args = parser.parse_args()
     dest_bucket = os.environ.get("DEST_BUCKET")

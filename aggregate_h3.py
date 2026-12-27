@@ -213,7 +213,7 @@ def publish_medians(client, destination: str, year: str, input_path: str) -> Non
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", required=True, help="Assessment year, e.g. 2026")
-    parser.add_argument("--resolution", type=resolution_value, default=10)
+    parser.add_argument("--resolution", type=resolution_value, default=9)
     parser.add_argument(
         "--master-table", type=table_name, default="bkelly-portfolio.mke_rag_demo.mprop_master"
     )

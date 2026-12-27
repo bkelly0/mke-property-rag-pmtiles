@@ -5,7 +5,7 @@ substitutions:
   _H3_JOB_NAME: mke-property-h3
   _H3_PMTILES_JOB_NAME: mke-property-h3-pmtiles
   _H3_YEAR: '2026'
-  _H3_RESOLUTION: '10'
+  _H3_RESOLUTION: '9'
   _SERVICE_ACCOUNT: mke-property-rag-pmtiles-sa@${PROJECT_ID}.iam.gserviceaccount.com
   _YEAR: ''
   _SOURCE_BUCKET: ''
